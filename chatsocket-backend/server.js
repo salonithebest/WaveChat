@@ -9,8 +9,7 @@ const socketHandler = require("./socket/socketHandler");
 const authRoutes = require("./routes/authRoutes");
 const messageRoutes = require("./routes/messageRoutes");
 
-const PORT = process.env.PORT_NO || 5000;
-
+const PORT = process.env.PORT || process.env.PORT_NO || 5000;
 connectDB();
 
 const app = express();
