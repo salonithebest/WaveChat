@@ -14,8 +14,14 @@ connectDB();
 
 const app = express();
 app.use(express.json());
-app.use(cors({ origin: process.env.CLIENT_URL || "*" }));
-
+console.log("CLIENT_URL =", process.env.CLIENT_URL);
+//checking guyss
+app.use(
+  cors({
+    origin: process.env.CLIENT_URL,
+    credentials: true,
+  })
+);
 app.use("/api/auth", authRoutes);
 app.use("/api/messages", messageRoutes);
 
