@@ -23,6 +23,24 @@ app.use(
   })
 );
 app.use("/api/auth", authRoutes);
+app.get("/api/debug", (req, res) => {
+  res.json({
+    status: "ok",
+    routes: ["auth", "messages"],
+  });
+});
+//checking guyss
+app._router.stack.forEach((r) => {
+  if (r.route) {
+    console.log(r.route.path);
+  } else if (r.name === "router") {
+    r.handle.stack.forEach((h) => {
+      if (h.route) {
+        console.log("ROUTE:", h.route.path);
+      }
+    });
+  }
+});
 app.use("/api/messages", messageRoutes);
 
 app.get("/", (req, res) => res.send("ChatSocket server is running"));
