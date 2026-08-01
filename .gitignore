@@ -1,0 +1,17 @@
+# Dependencies
+**/node_modules
+
+# Environment variables
+**/.env
+
+# Build output
+**/dist
+
+# Vite cache
+**/.vite
+
+# Logs
+*.log
+
+# VS Code
+.vscode
