@@ -177,8 +177,16 @@ export default function ChatApp({ token, authUser, onLogout }: Props) {
     });
 
     socket.on(
-      "message_status_update",
-      ({ messageId, status, chatId, seenBy }:any) => {
+  "message_status_update",
+  ({
+    messageId,
+    status,
+    chatId,
+  }: {
+    messageId?: string;
+    status: Message["status"];
+    chatId?: string;
+  }) => {
         setMessages((prev) =>
           prev.map((m) => {
             if (messageId && m._id === messageId) return { ...m, status };
@@ -203,7 +211,15 @@ export default function ChatApp({ token, authUser, onLogout }: Props) {
       }
     });
 
-    socket.on("reaction_update", ({ messageId, reactions }: any) => {
+    socket.on(
+  "reaction_update",
+  ({
+    messageId,
+    reactions,
+  }: {
+    messageId: string;
+    reactions: Message["reactions"];
+  }) => {
       setMessages((prev) =>
         prev.map((m) => (m._id === messageId ? { ...m, reactions } : m))
       );
