@@ -11,7 +11,7 @@ router.get("/:otherUserId", auth, async (req, res) => {
     const page = Math.max(parseInt(req.query.page) || 1, 1);
     const limit = Math.min(parseInt(req.query.limit) || 50, 500);
     const skip = (page - 1) * limit;
-
+ 
     const chatId = Message.buildChatId(myId, otherUserId);
 
     const messages = await Message.find({ chatId })

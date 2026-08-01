@@ -24,7 +24,13 @@ app.use("/api/auth", authRoutes);
 app.use("/api/messages", messageRoutes);
 
 app.get("/", (req, res) => res.send("ChatSocket server is running"));
-
+app.get("/api/debug", (req, res) => {
+  res.json({
+    status: "ok",
+    authLoaded: !!authRoutes,
+    messageLoaded: !!messageRoutes,
+  });
+});
 const server = http.createServer(app);
 const io = socketIO(server, {
   cors: { origin: process.env.CLIENT_URL || "*" },
