@@ -4,6 +4,8 @@ import type { AuthUser, Message, User } from "./types";
 // Falls back to localhost for local development.
 export const API_BASE = `${import.meta.env.VITE_API_URL || "http://localhost:3000"}/api`;
 
+console.log("API_BASE =", API_BASE);
+
 async function handle(res: Response) {
   const data = await res.json();
   if (!res.ok) throw new Error(data.message || "Something went wrong");
