@@ -17,6 +17,9 @@ export interface Message {
   recipient: string;
   text: string;
   status: "sent" | "delivered" | "seen";
+  edited?: boolean;
+  editedAt?: string;
+  deletedForEveryone?: boolean;
   createdAt: string;
   reactions?: Reaction[];
 }

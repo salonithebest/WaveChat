@@ -7,7 +7,7 @@ const connectDB = require("./config/db");
 const socketHandler = require("./socket/socketHandler");
 
 const authRoutes = require("./routes/authRoutes");
-const messageRoutes = require("./routes/messageRoutes");
+const messageRoutes = require("./routes/MessageRoutes");
 
 const PORT = process.env.PORT || process.env.PORT_NO || 5000;
 connectDB();
@@ -42,6 +42,7 @@ app._router.stack.forEach((r) => {
   }
 });
 app.use("/api/messages", messageRoutes);
+app.use("/api/users", require("./routes/UserRoutes"));
 
 app.get("/", (req, res) => res.send("ChatSocket server is running"));
 

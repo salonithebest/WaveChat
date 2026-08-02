@@ -1,33 +1,52 @@
-const express = require("express");
-const Message = require("../models/Message");
-const auth = require("../middleware/auth");
+// ============================================================
+// 1) UPDATE your existing GET /:otherUserId handler in messageRoutes.js
+//    Change the Message.find({ chatId }) line to also exclude
+//    messages this user has "deleted for me":
+// ============================================================
+//
+//   const messages = await Message.find({
+//     chatId,
+//     deletedFor: { $ne: myId },     // <-- add this line
+//   })
+//     .sort({ createdAt: -1 })
+//     .skip(skip)
+//     .limit(limit);
+//
+// Nothing else in that handler needs to change — deletedForEveryone
+// messages should still come through (with text: "" ), so the
+// frontend can render the "This message was deleted" placeholder
+// instead of the real content.
 
-const router = express.Router();
 
-router.get("/:otherUserId", auth, async (req, res) => {
+// ============================================================
+// 2) ADD this new search route to messageRoutes.js
+//    GET /api/messages/search/:otherUserId?q=searchterm
+// ============================================================
+
+router.get("/search/:otherUserId", auth, async (req, res) => {
   try {
     const myId = req.userId;
     const { otherUserId } = req.params;
-    const page = Math.max(parseInt(req.query.page) || 1, 1);
-    const limit = Math.min(parseInt(req.query.limit) || 50, 500);
-    const skip = (page - 1) * limit;
- 
+    const { q } = req.query;
+
+    if (!q || !q.trim()) {
+      return res.status(400).json({ message: "Search query is required" });
+    }
+
     const chatId = Message.buildChatId(myId, otherUserId);
 
-    const messages = await Message.find({ chatId })
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean();
+    const results = await Message.find({
+      chatId,
+      deletedFor: { $ne: myId },
+      deletedForEveryone: false,
+      $text: { $search: q.trim() },
+    })
+      .sort({ score: { $meta: "textScore" } })
+      .limit(50);
 
-    const totalCount = await Message.countDocuments({ chatId });
-    const hasMore = skip + messages.length < totalCount;
-
-    res.json({ messages: messages.reverse(), page, limit, hasMore });
+    res.json(results);
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: "Failed to fetch messages" });
+    console.error("message search error:", err);
+    res.status(500).json({ message: "Server error during search" });
   }
 });
-
-module.exports = router;

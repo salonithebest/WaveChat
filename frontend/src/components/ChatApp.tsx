@@ -42,7 +42,7 @@ function TypingBubble() {
   );
 }
 
-const QUICK_REACTIONS = ["❤️", "😂", "👍", "😮", "😢","👌"];
+const QUICK_REACTIONS = ["❤️", "😂", "👍", "😮", "😢", "👌"];
 
 function groupReactions(reactions: Message["reactions"], myId: string) {
   const map = new Map<string, { count: number; mine: boolean }>();
@@ -71,20 +71,20 @@ function ProfileMenu({
 
   return (
     <div className="profile-menu">
-<button
-  className="profile-avatar-btn"
-  onClick={() => setOpen((prev) => !prev)}
-  type="button"
->
-  <div className="avatar-circle">
-    {user.username
-      .split(" ")
-      .map((word) => word[0])
-      .join("")
-      .slice(0, 2)
-      .toUpperCase()}
-  </div>
-</button>
+      <button
+        className="profile-avatar-btn"
+        onClick={() => setOpen((prev) => !prev)}
+        type="button"
+      >
+        <div className="avatar-circle">
+          {user.username
+            .split(" ")
+            .map((word) => word[0])
+            .join("")
+            .slice(0, 2)
+            .toUpperCase()}
+        </div>
+      </button>
 
       {open && (
         <div className="profile-dropdown">
@@ -99,18 +99,11 @@ function ProfileMenu({
             </div>
           </div>
 
-          <button className="dropdown-item">
-            Edit Profile
-          </button>
+          <button className="dropdown-item">Edit Profile</button>
 
-          <button className="dropdown-item">
-            Settings
-          </button>
+          <button className="dropdown-item">Settings</button>
 
-          <button
-            className="dropdown-item danger"
-            onClick={onLogout}
-          >
+          <button className="dropdown-item danger" onClick={onLogout}>
             Logout
           </button>
         </div>
@@ -118,7 +111,6 @@ function ProfileMenu({
     </div>
   );
 }
-
 
 export default function ChatApp({ token, authUser, onLogout }: Props) {
   const [users, setUsers] = useState<User[]>([]);
@@ -134,6 +126,18 @@ export default function ChatApp({ token, authUser, onLogout }: Props) {
   const [draft, setDraft] = useState("");
   const [mobileShowChat, setMobileShowChat] = useState(false);
 
+  // Selected message
+  const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null);
+
+  // Editing
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editText, setEditText] = useState("");
+
+  // Delete popup
+  const [deleteMenuOpen, setDeleteMenuOpen] = useState(false);
+
+  // Long press timer
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const socketRef = useRef<Socket | null>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
@@ -177,16 +181,16 @@ export default function ChatApp({ token, authUser, onLogout }: Props) {
     });
 
     socket.on(
-  "message_status_update",
-  ({
-    messageId,
-    status,
-    chatId,
-  }: {
-    messageId?: string;
-    status: Message["status"];
-    chatId?: string;
-  }) => {
+      "message_status_update",
+      ({
+        messageId,
+        status,
+        chatId,
+      }: {
+        messageId?: string;
+        status: Message["status"];
+        chatId?: string;
+      }) => {
         setMessages((prev) =>
           prev.map((m) => {
             if (messageId && m._id === messageId) return { ...m, status };
@@ -212,24 +216,78 @@ export default function ChatApp({ token, authUser, onLogout }: Props) {
     });
 
     socket.on(
-  "reaction_update",
-  ({
-    messageId,
-    reactions,
-  }: {
-    messageId: string;
-    reactions: Message["reactions"];
-  }) => {
-      setMessages((prev) =>
-        prev.map((m) => (m._id === messageId ? { ...m, reactions } : m))
-      );
-    });
+      "reaction_update",
+      ({
+        messageId,
+        reactions,
+      }: {
+        messageId: string;
+        reactions: Message["reactions"];
+      }) => {
+        setMessages((prev) =>
+          prev.map((m) => (m._id === messageId ? { ...m, reactions } : m))
+        );
+      }
+    );
+
+    socket.on(
+      "message_edited",
+      ({
+        messageId,
+        text,
+        edited,
+        editedAt,
+      }) => {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m._id === messageId
+              ? {
+                  ...m,
+                  text,
+                  edited,
+                  editedAt,
+                }
+              : m
+          )
+        );
+      }
+    );
+
+    socket.on(
+      "message_deleted",
+      ({
+        messageId,
+      }) => {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m._id === messageId
+              ? {
+                  ...m,
+                  text: "This message was deleted",
+                  deletedForEveryone: true,
+                }
+              : m
+          )
+        );
+      }
+    );
 
     return () => {
       socket.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
+
+  useEffect(() => {
+    const closeMenu = () => {
+      setSelectedMessageId(null);
+      setDeleteMenuOpen(false);
+    };
+
+    window.addEventListener("click", closeMenu);
+
+    return () => window.removeEventListener("click", closeMenu);
+  }, []);
 
   function scrollToBottom() {
     requestAnimationFrame(() => {
@@ -312,6 +370,67 @@ export default function ChatApp({ token, authUser, onLogout }: Props) {
     socketRef.current?.emit("react_message", { messageId, emoji });
   }
 
+  function copyMessage(text: string) {
+    navigator.clipboard.writeText(text);
+    setSelectedMessageId(null);
+  }
+
+  function startEditing(message: Message) {
+    setEditingMessageId(message._id);
+    setEditText(message.text);
+    setSelectedMessageId(null);
+  }
+
+  function cancelEditing() {
+    setEditingMessageId(null);
+    setEditText("");
+  }
+
+  function saveEdit(messageId: string) {
+    if (!editText.trim()) return;
+
+    socketRef.current?.emit(
+      "edit_message",
+      {
+        messageId,
+        newText: editText.trim(),
+      },
+      (ack: { status: string }) => {
+        if (ack.status === "ok") {
+          setEditingMessageId(null);
+        }
+      }
+    );
+  }
+
+  function deleteMessage(messageId: string, mode: "me" | "everyone") {
+    socketRef.current?.emit(
+      "delete_message",
+      {
+        messageId,
+        mode,
+      },
+      () => {
+        setDeleteMenuOpen(false);
+        setSelectedMessageId(null);
+      }
+    );
+  }
+
+  // ---- long-press support (mobile) ----
+  function startLongPress(messageId: string) {
+    longPressTimer.current = setTimeout(() => {
+      setSelectedMessageId(messageId);
+    }, 500);
+  }
+
+  function cancelLongPress() {
+    if (longPressTimer.current) {
+      clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+  }
+
   const filteredUsers = users.filter((u) =>
     u.username.toLowerCase().includes(search.toLowerCase())
   );
@@ -320,13 +439,10 @@ export default function ChatApp({ token, authUser, onLogout }: Props) {
     <div className="app-shell">
       <aside className={`sidebar ${mobileShowChat ? "hide-mobile" : ""}`}>
         <div className="sidebar-header">
-         <div className="sidebar-title">
-<h2 className="sidebar-heading">Chats</h2>
-  <ProfileMenu
-    user={authUser}
-    onLogout={onLogout}
-  />
-</div>
+          <div className="sidebar-title">
+            <h2 className="sidebar-heading">Chats</h2>
+            <ProfileMenu user={authUser} onLogout={onLogout} />
+          </div>
           <input
             className="search-input"
             placeholder="Search people..."
@@ -379,47 +495,106 @@ export default function ChatApp({ token, authUser, onLogout }: Props) {
 
             <div className="messages-list" ref={messagesRef} onScroll={handleScroll}>
               {loadingMore && <div className="load-more-row">loading earlier messages...</div>}
-              {messages.map((m) => (
-                <div key={m._id} className={`message-row ${m.sender === authUser.id ? "mine" : "theirs"}`}>
-                  <div className={`bubble-col ${m.sender === authUser.id ? "mine" : "theirs"}`}>
-                    <div className="bubble-hover-zone">
-                      <div className={`bubble ${m.sender === authUser.id ? "mine" : "theirs"}`}>
-                        {m.text}
-                      </div>
-                      <div className="reaction-bar">
-                        {QUICK_REACTIONS.map((emoji) => (
-                          <button
-                            key={emoji}
-                            className="reaction-option"
-                            onClick={() => sendReaction(m._id, emoji)}
-                            type="button"
-                          >
-                            {emoji}
+              {messages.map((m) => {
+                const isMine = m.sender === authUser.id;
+                const isSelected = selectedMessageId === m._id;
+                const isEditing = editingMessageId === m._id;
+
+                return (
+                  <div key={m._id} className={`message-row ${isMine ? "mine" : "theirs"}`}>
+                    <div className={`bubble-col ${isMine ? "mine" : "theirs"}`}>
+                      {isSelected && (
+                        <div className={`message-actions ${isMine ? "right" : "left"}`}>
+                          <button onClick={() => copyMessage(m.text)}>📋 Copy</button>
+
+                          {isMine && (
+                            <button onClick={() => startEditing(m)}>✏ Edit</button>
+                          )}
+
+                          <button onClick={() => setDeleteMenuOpen(!deleteMenuOpen)}>
+                            🗑 Delete
                           </button>
-                        ))}
+
+                          {deleteMenuOpen && (
+                            <div className="delete-popup">
+                              <button onClick={() => deleteMessage(m._id, "me")}>
+                                Delete for me
+                              </button>
+
+                              {isMine && (
+                                <button onClick={() => deleteMessage(m._id, "everyone")}>
+                                  Delete for everyone
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <div
+                        className={`bubble ${isMine ? "mine" : "theirs"} ${isSelected ? "selected" : ""}`}
+                        onClick={() => setSelectedMessageId(isSelected ? null : m._id)}
+                        onTouchStart={() => startLongPress(m._id)}
+                        onTouchEnd={cancelLongPress}
+                        onTouchMove={cancelLongPress}
+                      >
+                        {isEditing ? (
+                          <>
+                            <textarea
+                              className="edit-box"
+                              value={editText}
+                              onChange={(e) => setEditText(e.target.value)}
+                            />
+
+                            <div className="edit-buttons">
+                              <button onClick={cancelEditing}>Cancel</button>
+                              <button onClick={() => saveEdit(m._id)}>Save</button>
+                            </div>
+                          </>
+                        ) : (
+                          <>{m.deletedForEveryone ? <i>This message was deleted</i> : m.text}</>
+                        )}
                       </div>
-                    </div>
-                    {!!m.reactions?.length && (
-                      <div className="reaction-pills">
-                        {groupReactions(m.reactions, authUser.id).map((r) => (
-                          <button
-                            key={r.emoji}
-                            className={`reaction-pill ${r.mine ? "mine" : ""}`}
-                            onClick={() => sendReaction(m._id, r.emoji)}
-                            type="button"
-                          >
-                            {r.emoji} {r.count > 1 && r.count}
-                          </button>
-                        ))}
+
+                      {!m.deletedForEveryone && !isEditing && (
+                        <div className="reaction-bar">
+                          {QUICK_REACTIONS.map((emoji) => (
+                            <button
+                              key={emoji}
+                              className="reaction-option"
+                              type="button"
+                              onClick={() => sendReaction(m._id, emoji)}
+                            >
+                              {emoji}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {!!m.reactions?.length && (
+                        <div className="reaction-pills">
+                          {groupReactions(m.reactions, authUser.id).map((r) => (
+                            <button
+                              key={r.emoji}
+                              className={`reaction-pill ${r.mine ? "mine" : ""}`}
+                              onClick={() => sendReaction(m._id, r.emoji)}
+                            >
+                              {r.emoji}
+                              {r.count > 1 && ` ${r.count}`}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="bubble-meta">
+                        {formatTime(m.createdAt)}
+                        {m.edited && <span className="edited-label">edited</span>}
+                        {isMine && <Tick status={m.status} />}
                       </div>
-                    )}
-                    <div className="bubble-meta">
-                      {formatTime(m.createdAt)}
-                      {m.sender === authUser.id && <Tick status={m.status} />}
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
               {typingFrom && <TypingBubble />}
             </div>
 

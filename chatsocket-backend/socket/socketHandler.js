@@ -27,7 +27,12 @@ function socketHandler(io) {
     socket.join(userId); // personal room, makes targeting a user by id easy
 
     await User.findByIdAndUpdate(userId, { isOnline: true });
-    socket.broadcast.emit("user_online", { userId });
+
+    // Only broadcast presence if this user hasn't hidden their online status
+    const me = await User.findById(userId).select("settings");
+    if (me?.settings?.showOnlineStatus !== false) {
+      socket.broadcast.emit("user_online", { userId });
+    }
 
     // ---------------------------------------------------------------
     // ONE-TO-ONE MESSAGE
@@ -37,6 +42,20 @@ function socketHandler(io) {
       if (!to || !text?.trim()) return;
 
       try {
+        const recipient = await User.findById(to).select("settings");
+        if (!recipient) {
+          if (typeof ack === "function") ack({ status: "error", error: "Recipient not found" });
+          return;
+        }
+
+        // Enforce "who can message me"
+        if (recipient.settings?.whoCanMessageMe === "nobody") {
+          if (typeof ack === "function") {
+            ack({ status: "error", error: "This user isn't accepting messages right now" });
+          }
+          return;
+        }
+
         const chatId = Message.buildChatId(userId, to);
 
         const message = await Message.create({
@@ -86,12 +105,18 @@ function socketHandler(io) {
       );
 
       if (result.modifiedCount > 0) {
-        // Notify the original sender their messages have been seen
-        io.to(chatWith).emit("message_status_update", {
-          chatId,
-          status: "seen",
-          seenBy: userId,
-        });
+        // Only tell the sender their message was seen if the VIEWER
+        // (this user) hasn't turned off read receipts. Same reciprocity
+        // rule most chat apps use: turn it off, and you stop sharing
+        // your own read status too.
+        const viewer = await User.findById(userId).select("settings");
+        if (viewer?.settings?.showReadReceipts !== false) {
+          io.to(chatWith).emit("message_status_update", {
+            chatId,
+            status: "seen",
+            seenBy: userId,
+          });
+        }
       }
     });
 
@@ -146,6 +171,115 @@ function socketHandler(io) {
     });
 
     // ---------------------------------------------------------------
+    // EDIT MESSAGE
+    // payload: { messageId, newText }
+    // Only the original sender can edit, and only within a time window.
+    // ---------------------------------------------------------------
+    const EDIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes — adjust to taste
+
+    socket.on("edit_message", async ({ messageId, newText }, ack) => {
+      if (!messageId || !newText?.trim()) {
+        if (typeof ack === "function") ack({ status: "error", error: "New text is required" });
+        return;
+      }
+      try {
+        const message = await Message.findById(messageId);
+        if (!message) {
+          if (typeof ack === "function") ack({ status: "error", error: "Message not found" });
+          return;
+        }
+        if (message.sender.toString() !== userId) {
+          if (typeof ack === "function") ack({ status: "error", error: "You can only edit your own messages" });
+          return;
+        }
+        if (message.deletedForEveryone) {
+          if (typeof ack === "function") ack({ status: "error", error: "Can't edit a deleted message" });
+          return;
+        }
+        if (Date.now() - message.createdAt.getTime() > EDIT_WINDOW_MS) {
+          if (typeof ack === "function") ack({ status: "error", error: "Edit window has expired" });
+          return;
+        }
+
+        message.text = newText.trim();
+        message.edited = true;
+        message.editedAt = new Date();
+        await message.save();
+
+        if (typeof ack === "function") ack({ status: "ok", message });
+
+        const payload = {
+          messageId: message._id,
+          text: message.text,
+          edited: true,
+          editedAt: message.editedAt,
+        };
+        io.to(message.sender.toString()).emit("message_edited", payload);
+        io.to(message.recipient.toString()).emit("message_edited", payload);
+      } catch (err) {
+        console.error("edit_message error:", err);
+        if (typeof ack === "function") ack({ status: "error", error: err.message });
+      }
+    });
+
+    // ---------------------------------------------------------------
+    // DELETE MESSAGE
+    // payload: { messageId, mode: "me" | "everyone" }
+    // "me"        -> hides it only for the requesting user, any time.
+    // "everyone"  -> sender only, within a time window, blanks the text
+    //                and shows a placeholder to both sides.
+    // ---------------------------------------------------------------
+    const DELETE_FOR_EVERYONE_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+
+    socket.on("delete_message", async ({ messageId, mode }, ack) => {
+      if (!messageId || !["me", "everyone"].includes(mode)) {
+        if (typeof ack === "function") ack({ status: "error", error: "Invalid delete request" });
+        return;
+      }
+      try {
+        const message = await Message.findById(messageId);
+        if (!message) {
+          if (typeof ack === "function") ack({ status: "error", error: "Message not found" });
+          return;
+        }
+
+        if (mode === "me") {
+          if (!message.deletedFor.some((id) => id.toString() === userId)) {
+            message.deletedFor.push(userId);
+            await message.save();
+          }
+          if (typeof ack === "function") ack({ status: "ok", messageId, mode: "me" });
+          return; // only affects this user's own view, nothing to broadcast
+        }
+
+        // mode === "everyone"
+        if (message.sender.toString() !== userId) {
+          if (typeof ack === "function") {
+            ack({ status: "error", error: "Only the sender can delete for everyone" });
+          }
+          return;
+        }
+        if (Date.now() - message.createdAt.getTime() > DELETE_FOR_EVERYONE_WINDOW_MS) {
+          if (typeof ack === "function") ack({ status: "error", error: "Delete-for-everyone window has expired" });
+          return;
+        }
+
+        message.text = "";
+        message.deletedForEveryone = true;
+        await message.save();
+
+        if (typeof ack === "function") ack({ status: "ok", messageId, mode: "everyone" });
+
+        const payload = { messageId: message._id };
+        io.to(message.sender.toString()).emit("message_deleted", payload);
+        io.to(message.recipient.toString()).emit("message_deleted", payload);
+      } catch (err) {
+        console.error("delete_message error:", err);
+        if (typeof ack === "function") ack({ status: "error", error: err.message });
+      }
+    });
+
+    // ---------------------------------------------------------------
     // DISCONNECT
     // ---------------------------------------------------------------
     socket.on("disconnect", async () => {
@@ -155,7 +289,12 @@ function socketHandler(io) {
         isOnline: false,
         lastSeen: new Date(),
       });
-      socket.broadcast.emit("user_offline", { userId, lastSeen: new Date() });
+
+      // Same privacy check on the way out
+      const me = await User.findById(userId).select("settings");
+      if (me?.settings?.showOnlineStatus !== false) {
+        socket.broadcast.emit("user_offline", { userId, lastSeen: new Date() });
+      }
     });
   });
 }
