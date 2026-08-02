@@ -196,6 +196,7 @@ input, textarea{ outline:none; }
   max-width: 380px;
   padding: 8px 4px;
 }
+
 /* ---------- Auth Card: brand / subtitle ---------- */
 .auth-brand {
   font-family: var(--font-display);
@@ -665,7 +666,13 @@ input, textarea{ outline:none; }
     grid-template-columns: minmax(300px, 360px) 1fr;
     gap:20px;
     padding:20px;
-    min-height: 100dvh; /* was 100vh */
+    /* FIX: was min-height:100dvh with no overflow control, which let the
+       whole page grow taller than the viewport once messages piled up —
+       that pushed the composer off-screen until you scrolled the page
+       itself. Locking height + hiding overflow forces only the inner
+       .messages-list to scroll, so the composer stays pinned. */
+    height: 100dvh;
+    overflow: hidden;
     background:transparent;
 }
 
@@ -896,6 +903,7 @@ input, textarea{ outline:none; }
     padding: 0;
     gap: 0;
     height: 100dvh;
+    overflow: hidden;
   }
   .sidebar, .chat-panel {
     border-radius: 0;
